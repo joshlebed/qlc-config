@@ -5,7 +5,7 @@
 .PHONY: plp plp-midi plp-clock plp-devices plp-benchmark
 .PHONY: red blue green yellow orange cyan purple pink white off fade reactive list
 .PHONY: midi-list midi-connect
-.PHONY: sync test lint format check clean
+.PHONY: sync lint format check clean
 
 # =============================================================================
 # Help
@@ -42,7 +42,6 @@ help:
 	@echo ""
 	@echo "DEVELOPMENT:"
 	@echo "  make sync            Install dependencies"
-	@echo "  make test            Run pytest"
 	@echo "  make lint            Run ruff linter"
 	@echo "  make format          Format code with ruff"
 	@echo "  make check           lint + ty type checker"
@@ -215,18 +214,18 @@ midi-connect:
 sync:
 	uv sync --dev --all-extras
 
-test:
-	uv run pytest
-
+# ruff and ty live in the `dev` extra; --extra dev makes these work without a
+# prior `make sync`. There is no test suite in this repo, so there is no `test`
+# target: add one (and run it from `check`) together with the first test.
 lint:
-	uv run ruff check .
+	uv run --extra dev ruff check .
 
 format:
-	uv run ruff format .
-	uv run ruff check --fix .
+	uv run --extra dev ruff format .
+	uv run --extra dev ruff check --fix .
 
 check: lint
-	uv run ty check qlcplus/ plp_beat_service/
+	uv run --extra dev ty check qlcplus/ plp_beat_service/
 
 clean:
 	rm -rf .venv __pycache__ qlcplus/__pycache__ plp_beat_service/__pycache__ .pytest_cache .ty .ruff_cache

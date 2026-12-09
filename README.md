@@ -411,10 +411,9 @@ uv run ruff format .
 
 # Run type checker
 uv run ty check qlcplus/
-
-# Run tests
-uv run pytest
 ```
+
+`make check` runs the linter and the type checker. There is no test suite yet.
 
 ## Test Data
 

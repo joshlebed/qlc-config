@@ -14,7 +14,12 @@ machine importing the `qlcplus` package — e.g. a keypad service — with
 - **Run `make`** to see all available commands.
 - **Control lights**: `make red`, `make blue`, `make fade`, `make off`.
 - **Service management**: `make start`, `make stop`, `make status`.
-- **Development**: `make check` runs linting and type checking.
+- **Development**: `make check` runs ruff, then the ty type checker. There is
+  no test suite (and so no `make test`). As of 2026-12 the ty step is red on
+  existing code: `qlcplus/client.py` `_send` returns `str | bytes` from
+  `recv()` against a `str` annotation, and `plp_beat_service/` has an
+  `rtmidi.MidiOut` error; on a machine where the `plp` extra cannot be
+  installed its imports are unresolved as well. `make lint` is green.
 
 ## key gotchas
 
