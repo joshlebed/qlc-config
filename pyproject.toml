@@ -36,28 +36,15 @@ dev = [
     "ruff>=0.8.0",
     "ty>=0.0.1a6",
 ]
-osc = [
-    "python-osc>=1.8.0",
-]
-plp = [
-    "numpy>=1.20.0",
-    "scipy>=1.7.0",
-    "sounddevice>=0.4.0",
-    "librosa>=0.10.0",
-    "python-osc>=1.8.0",
-    "python-rtmidi>=1.5.0",
-    "websockets>=12.0",
-]
 
 [project.urls]
 Repository = "https://github.com/joshlebed/qlc-config"
 
 [project.scripts]
 qlc = "ws_control:main"
-plp-beat = "plp_beat_service.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["qlcplus", "plp_beat_service"]
+packages = ["qlcplus"]
 
 # Ruff configuration (linting + formatting)
 [tool.ruff]
