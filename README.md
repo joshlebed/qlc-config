@@ -22,51 +22,14 @@ qlc off      # Turn light off
 
 This repository contains:
 
-| Path                | Description                                                               |
-| ------------------- | ------------------------------------------------------------------------- |
-| `qlcplus/`          | Python package for WebSocket API control                                  |
-| `plp_beat_service/` | **Current** PLP-based beat detection service (needs improvement)          |
-| `../real_time_plp/` | **Reference** - Official real-time PLP implementation (sibling directory) |
-| `test_data/`        | Ground-truth beat data from rekordbox (JSON + audio)                      |
-| `sample_data/`      | Test audio files with known BPM (118-155 range)                           |
-| `spotlight.qxw`     | QLC+ project file (scenes, fixtures, virtual console)                     |
-| `ws_control.py`     | CLI tool for controlling lights                                           |
-| `qlcplus.service`   | Systemd service for QLC+ headless operation                               |
-| `plp-beat.service`  | Systemd service for beat detection                                        |
+| Path              | Description                                           |
+| ----------------- | ----------------------------------------------------- |
+| `qlcplus/`        | Python package for WebSocket API control, plus `qlc` CLI |
+| `spotlight.qxw`   | QLC+ project file (scenes, fixtures, virtual console) |
+| `qlcplus.service` | Systemd service for QLC+ headless operation           |
 
-For research/history on why we chose PLP, see
-[BEAT_DETECTION_RESEARCH.md](BEAT_DETECTION_RESEARCH.md).
-
-### PLP Reference Implementation
-
-The `plp_beat_service/` implementation has performance issues (jitter, BPM
-inaccuracy). A reference implementation is available as a sibling directory:
-
-```
-../real_time_plp/           # Clone of https://github.com/groupmm/real_time_plp
-├── realtimeplp.py          # Core algorithm - Fourier tempogram + kernel overlap-add
-├── beatcli.py              # Live audio beat tracking demo
-├── examples.ipynb          # Visualizations and explanations
-└── wav2controlsignals.py   # File-based processing
-```
-
-**Key differences from current implementation:**
-
-- Uses **Fourier tempogram** (not autocorrelation) for sharper tempo peaks
-- Implements **sinusoidal kernel overlap-add** for smooth pulse curves
-- Extracts **phase from DFT** instead of heuristic phase correction
-- Proper **half-window causal constraint** for real-time operation
-
-To set up the reference (if not already present):
-
-```bash
-git clone https://github.com/groupmm/real_time_plp.git ../real_time_plp
-```
-
-Papers:
-
-- [Real-Time Beat Tracking (TISMIR 2024)](https://transactions.ismir.net/articles/10.5334/tismir.189)
-- [Real-Time Control Signals (DAFx 2024)](https://dafx2024.org/papers/DAFx24_paper_36.pdf)
+The beat-detection service that drives the `reactive` mode over MIDI is on the
+`plp-beat-on-hold` branch, not on `main`.
 
 ## Architecture
 
@@ -77,7 +40,7 @@ Papers:
 └─────────────────────┘                          └────────┬────────┘
                                                           │ DMX512
 ┌─────────────────────┐     WebSocket (9999)              ▼
-│  ws_control.py      │ ────────────────────────▶ ┌───────────────┐
+│  qlc CLI            │ ────────────────────────▶ ┌───────────────┐
 │  (this server)      │                           │ USB-DMX       │
 └─────────────────────┘                           │ Interface     │
                                                   └───────┬───────┘
@@ -149,19 +112,17 @@ These IDs are defined in `spotlight.qxw` and correspond to QLC+ Scene functions:
 
 ### Mutual Exclusion Pattern
 
-Scenes must be manually exclusive. When setting a mode, stop others first:
+Scenes must be manually exclusive: stop every other mode, then start the
+target. `set_mode` does this over one connection:
 
 ```python
-MODES = {"off": 0, "white": 1, "red": 2, "yellow": 3}
+from qlcplus import QLCPlusError, set_mode
 
-def set_mode(mode: str) -> None:
-    with QLCPlusClient() as client:
-        # Stop all other modes
-        for name, func_id in MODES.items():
-            if name != mode:
-                client.stop_function(func_id)
-        # Start target mode
-        client.start_function(MODES[mode])
+try:
+    set_mode("red")               # False for an unknown mode
+    set_mode("off", timeout=1.5)  # short bound for callers that must not stall
+except QLCPlusError:
+    ...                           # server unreachable
 ```
 
 ## Hardware Configuration
@@ -236,7 +197,7 @@ sudo udevadm control --reload-rules
 Use the helper script for easy management:
 
 ```bash
-# One-time setup: install service and symlink project
+# One-time setup: render qlcplus.service for this user and checkout, install it
 ./qlc-service.sh install
 
 # Start headless QLC+ (WebSocket on port 9999)
@@ -280,55 +241,6 @@ sudo systemctl stop qlcplus     # Stop
 sudo systemctl restart qlcplus  # Restart
 sudo systemctl status qlcplus   # Status
 journalctl -u qlcplus -f        # Live logs
-```
-
-### Beat Detection Service (PLP)
-
-> ⏸️ **On hold (2026-06-15).** The PLP beat project is paused; `plp-beat` is
-> stopped and `disable`d on the server (won't start on boot), and is
-> intentionally excluded from the deployment's health probes so its being down
-> isn't flagged as an error. Re-enable when work resumes:
-> `sudo systemctl enable --now plp-beat`.
-
-The PLP beat detection service runs as a separate systemd service, detecting
-beats from audio input and sending MIDI notes to QLC+.
-
-**Makefile commands (recommended):**
-
-```bash
-make beat-install    # One-time setup: install systemd service
-make beat-start      # Start beat detection
-make beat-stop       # Stop beat detection
-make beat-restart    # Restart beat detection
-make beat-status     # Check service status
-make beat-logs       # Tail live logs (Ctrl+C to exit)
-make beat-debug      # Show debug console URL
-```
-
-**Debug console:**
-
-The service includes a real-time browser-based visualization:
-
-- Open `http://qlc-server.local:8080/debug.html` in a browser
-- Shows onset envelope, PLP pulse curve, and confidence metrics
-- Displays current BPM, state (SEARCHING/LOCKED/HOLDOVER), and beat count
-
-**Manual testing:**
-
-```bash
-make plp             # Run manually with OSC output
-make plp-midi        # Run manually with MIDI note output
-make plp-devices     # List available audio devices
-```
-
-**Manual systemd commands:**
-
-```bash
-sudo systemctl start plp-beat    # Start
-sudo systemctl stop plp-beat     # Stop
-sudo systemctl restart plp-beat  # Restart
-sudo systemctl status plp-beat   # Status
-journalctl -u plp-beat -f        # Live logs
 ```
 
 ## GUI Configuration
@@ -411,51 +323,13 @@ uv run ruff format .
 
 # Run type checker
 uv run ty check qlcplus/
+
+# Run the tests
+uv run pytest
 ```
 
-`make check` runs the linter and the type checker. There is no test suite yet.
-
-## Test Data
-
-### Ground Truth Data (`test_data/`)
-
-The `test_data/` directory contains audio files with **precise beat grid data**
-from rekordbox analysis:
-
-```bash
-# Run benchmark on a single file (--simulate-room required for accurate results)
-uv run python -m plp_beat_service.benchmark test_data/narciss_tall_people_140.mp3 -e 140 --simulate-room
-
-# Run on all test files
-for f in test_data/*.mp3; do
-    bpm=$(echo "$f" | grep -oP '\d+(?=\.mp3)')
-    echo "Testing: $f (expected: $bpm BPM)"
-    uv run python -m plp_beat_service.benchmark "$f" -e "$bpm" --simulate-room
-done
-```
-
-**Note**: The `--simulate-room` flag is required for file-based benchmarks to
-match live microphone performance. It applies room acoustics simulation (lowpass
-filter, compression, level reduction) that compensates for the difference
-between direct file input and mic capture.
-
-Each track has a JSON file with ground-truth beat times:
-
-```json
-{
-  "bpm": 140.0,
-  "first_beat_sec": 0.214,
-  "beats": [0.214, 0.643, 1.071, ...],
-  "audio_file": "narciss_tall_people_140.mp3"
-}
-```
-
-See `test_data/README.md` for the full format and evaluation code.
-
-### Legacy Sample Data (`sample_data/`)
-
-The `sample_data/` directory contains older test files with BPM in the filename
-(e.g., `underworld_dark_and_long_135.mp3`).
+`make check` runs the linter, the type checker and the test suite (`make test`:
+the client against a local fake QLC+ WebSocket server, no hardware needed).
 
 ## Troubleshooting
 
@@ -503,10 +377,10 @@ groups | grep dialout
 
 ```bash
 # List functions to verify IDs
-uv run python ws_control.py --list
+uv run qlc --list
 
 # Check function status
-uv run python ws_control.py --status
+uv run qlc --status
 ```
 
 ### Scenes Not Responding (Simple Desk Override)
@@ -541,7 +415,7 @@ for func_id in ALL_MODE_IDS:
 client.start_function(target_id)
 ```
 
-This is already handled in `ws_control.py` and the `qlcplus` package.
+`qlcplus.set_mode` (in `qlcplus/__init__.py`) does this; the `qlc` CLI uses it.
 
 ### Creating Smooth Fade Chasers
 
@@ -565,25 +439,17 @@ Example in project file:
 
 ## File Reference
 
-| File                                 | Purpose                                                           |
-| ------------------------------------ | ----------------------------------------------------------------- |
-| `qlcplus/__init__.py`                | Package exports (`QLCPlusClient`, `QLCPlusError`)                 |
-| `qlcplus/client.py`                  | WebSocket client implementation                                   |
-| `qlcplus/py.typed`                   | PEP 561 marker for type checking                                  |
-| `plp_beat_service/`                  | PLP beat detection service package                                |
-| `plp_beat_service/benchmark.py`      | File-based beat detection testing (faster than real-time)         |
-| `plp_beat_service/debug_server.py`   | WebSocket debug server for visualization                          |
-| `plp_beat_service/static/debug.html` | Browser-based debug console                                       |
-| `plp-beat.service`                   | Systemd unit file for beat detection                              |
-| `test_data/`                         | Ground-truth beat data from rekordbox (JSON + MP3)                |
-| `preprocess_rekordbox.py`            | Generate test_data from rekordbox XML export                      |
-| `ws_control.py`                      | CLI tool using WebSocket API                                      |
-| `spotlight.qxw`                      | QLC+ project file (XML)                                           |
-| `qlcplus.service`                    | Systemd unit file for QLC+ headless operation                     |
-| `qlc-service.sh`                     | Helper script for QLC+ service management                         |
-| `pyproject.toml`                     | Package metadata and tool configuration                           |
-| `uv.lock`                            | Locked dependencies for reproducible installs                     |
-| `BEAT_DETECTION_RESEARCH.md`         | Research notes on PLP vs. older approaches                        |
+| File                    | Purpose                                                        |
+| ----------------------- | -------------------------------------------------------------- |
+| `qlcplus/__init__.py`   | `MODES`, `set_mode` (mutual exclusion), package exports        |
+| `qlcplus/client.py`     | WebSocket client implementation                                |
+| `qlcplus/cli.py`        | The `qlc` command                                              |
+| `tests/test_client.py`  | Client tests against a local fake QLC+ server                  |
+| `spotlight.qxw`         | QLC+ project file (XML)                                        |
+| `qlcplus.service`       | Systemd unit template for QLC+ headless operation              |
+| `qlc-service.sh`        | Installs the unit and manages the service                      |
+| `verify-dmx.sh`         | Checks the QLC+ → USB-DMX chain on the server                  |
+| `INTEGRATION.md`        | Guide for services that consume the `qlcplus` package          |
 
 ## License
 

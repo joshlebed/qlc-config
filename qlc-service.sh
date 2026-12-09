@@ -4,7 +4,8 @@
 #
 # Usage:
 #   ./qlc-service.sh install   - Install and enable the systemd service
-#   ./qlc-service.sh start     - Start headless QLC+
+#   ./qlc-service.sh render    - Print the unit `install` would write
+#   ./qlc-service.sh start    - Start headless QLC+
 #   ./qlc-service.sh stop      - Stop headless QLC+ (to use GUI)
 #   ./qlc-service.sh restart   - Restart the service
 #   ./qlc-service.sh status    - Check service status
@@ -16,15 +17,29 @@ set -e
 
 SERVICE_NAME="qlcplus"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
-REPO_SERVICE="$(dirname "$0")/qlcplus.service"
-PROJECT_FILE="$(dirname "$0")/spotlight.qxw"
+REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_SERVICE="$REPO_DIR/qlcplus.service"
+PROJECT_FILE="$REPO_DIR/spotlight.qxw"
+
+# The unit for this machine: the template with the invoking user and this
+# checkout filled in.
+render_unit() {
+    sed -e '/^# Template:/,/^# with the invoking/d' \
+        -e "s|@USER@|$(id -un)|g" \
+        -e "s|@GROUP@|$(id -gn)|g" \
+        -e "s|@REPO_DIR@|$REPO_DIR|g" \
+        "$REPO_SERVICE"
+}
 
 case "${1:-help}" in
+    render)
+        render_unit
+        ;;
+
     install)
         echo "Installing QLC+ service..."
 
-        # Copy service file
-        sudo cp "$REPO_SERVICE" "$SERVICE_FILE"
+        render_unit | sudo tee "$SERVICE_FILE" >/dev/null
         sudo systemctl daemon-reload
         sudo systemctl enable "$SERVICE_NAME"
 

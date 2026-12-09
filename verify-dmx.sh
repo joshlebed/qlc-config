@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # verify-dmx.sh — check the QLC+ → USB-DMX → fixture chain end to end.
 #
-# Run this after reconnecting the FTDI USB-DMX dongle (e.g. following the
-# 2026-07 mediaserver hardware migration, where the software chain came over
-# on the transplanted boot drive but the physical dongle did not).
+# Run this on the QLC+ server after reconnecting the FTDI USB-DMX dongle or
+# moving it to another machine.
 #
 # Exit 0 = everything the software side can see is healthy. A physical light
 # test (`make red` / `make off`) is still the final confirmation.
 
 set -u
-FTDI_SERIAL="A402PX50"   # from spotlight.qxw: UID="FT232R USB UART (S/N: A402PX50)"
 fail=0
 
 step() { printf '%-34s' "$1"; }
@@ -39,8 +37,8 @@ if [ "$fail" -eq 0 ]; then
   echo "it re-binds the output patch, then test the fixture:"
   echo "    sudo systemctl restart qlcplus && sleep 3 && make red && sleep 2 && make off"
 else
-  echo "One or more checks failed — see notes above. Most common cause after the"
-  echo "migration: FTDI dongle not plugged into the new mini PC. After plugging in:"
+  echo "One or more checks failed — see notes above. Most common cause: the FTDI"
+  echo "dongle is not plugged into this machine. After plugging in:"
   echo "    sudo systemctl restart qlcplus && sleep 3 && ./verify-dmx.sh"
 fi
 exit "$fail"

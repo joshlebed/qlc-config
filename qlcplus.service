@@ -1,3 +1,5 @@
+# Template: `./qlc-service.sh install` replaces @USER@, @GROUP@ and @REPO_DIR@
+# with the invoking user and this checkout, then installs the result.
 [Unit]
 Description=QLC+ Lighting Controller (Headless)
 Documentation=https://github.com/joshlebed/qlc-config
@@ -7,8 +9,8 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
-User=joshlebed
-Group=joshlebed
+User=@USER@
+Group=@GROUP@
 
 # QLC+ flags:
 #   -w       Enable web access (WebSocket API on port 9999)
@@ -18,7 +20,7 @@ Group=joshlebed
 #
 # xvfb-run: QLC+ requires a display even headless (Qt app)
 ExecStart=/usr/bin/xvfb-run --auto-servernum --server-args="-screen 0 1024x768x24" \
-    /usr/bin/qlcplus -w -p -o /home/joshlebed/code/qlc-config/spotlight.qxw
+    /usr/bin/qlcplus -w -p -o @REPO_DIR@/spotlight.qxw
 
 # Restart policy
 Restart=on-failure
