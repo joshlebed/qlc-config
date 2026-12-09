@@ -41,7 +41,7 @@ dev = [
 Repository = "https://github.com/joshlebed/qlc-config"
 
 [project.scripts]
-qlc = "ws_control:main"
+qlc = "qlcplus.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["qlcplus"]

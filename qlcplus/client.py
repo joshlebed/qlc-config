@@ -40,7 +40,7 @@ class QLCPlusClient:
         self,
         host: str | None = None,
         port: int | None = None,
-        timeout: int = DEFAULT_TIMEOUT,
+        timeout: float = DEFAULT_TIMEOUT,
     ):
         """
         Initialize the QLC+ client.
@@ -49,7 +49,9 @@ class QLCPlusClient:
             host: QLC+ server hostname/IP. Defaults to QLCPLUS_HOST env var
                   or localhost
             port: WebSocket port. Defaults to QLCPLUS_WS_PORT env var or 9999
-            timeout: Connection timeout in seconds
+            timeout: Seconds to wait for the TCP connect, for the WebSocket
+                     handshake and for each response. Name resolution is not
+                     covered: pass an IP address when the bound must be hard.
         """
         self.host = host or os.environ.get("QLCPLUS_HOST", self.DEFAULT_HOST)
         self.port = port or int(os.environ.get("QLCPLUS_WS_PORT", self.DEFAULT_PORT))
@@ -61,14 +63,20 @@ class QLCPlusClient:
         """WebSocket URL for QLC+."""
         return f"ws://{self.host}:{self.port}/qlcplusWS"
 
-    def connect(self) -> None:
-        """Establish WebSocket connection to QLC+."""
-        if self._ws is not None:
-            return
-        try:
-            self._ws = create_connection(self.url, timeout=self.timeout)
-        except Exception as e:
-            raise QLCPlusError(f"Failed to connect to QLC+ at {self.url}: {e}") from e
+    def connect(self) -> WebSocket:
+        """
+        Establish the WebSocket connection to QLC+ (no-op when connected).
+
+        Raises:
+            QLCPlusError: The server did not accept the connection within
+                `timeout` seconds.
+        """
+        if self._ws is None:
+            try:
+                self._ws = create_connection(self.url, timeout=self.timeout)
+            except Exception as e:
+                raise QLCPlusError(f"Failed to connect to QLC+ at {self.url}: {e}") from e
+        return self._ws
 
     def disconnect(self, timeout: int = 0) -> None:
         """
@@ -93,9 +101,35 @@ class QLCPlusClient:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.disconnect()
 
+    def _send_raw(self, message: str, wait_response: bool = False) -> str:
+        """
+        Send one WebSocket message, connecting first if needed.
+
+        Every send goes through here, so every public method auto-connects and
+        fails with QLCPlusError. A failed send drops the connection; the next
+        call reconnects.
+
+        Args:
+            message: The complete message
+            wait_response: Whether to wait for a response
+
+        Returns:
+            Response string if wait_response is True, empty string otherwise
+        """
+        ws = self.connect()
+        try:
+            ws.send(message)
+            if not wait_response:
+                return ""
+            response = ws.recv()
+        except Exception as e:
+            self.disconnect()
+            raise QLCPlusError(f"Failed to send '{message}': {e}") from e
+        return response.decode() if isinstance(response, bytes) else response
+
     def _send(self, command: str, wait_response: bool = True) -> str:
         """
-        Send a command to QLC+ API.
+        Send a command to the QLC+ API.
 
         Args:
             command: API command (without QLC+API| prefix)
@@ -104,16 +138,7 @@ class QLCPlusClient:
         Returns:
             Response string if wait_response is True, empty string otherwise
         """
-        if self._ws is None:
-            self.connect()
-
-        try:
-            self._ws.send(f"QLC+API|{command}")
-            if wait_response:
-                return self._ws.recv()
-            return ""
-        except Exception as e:
-            raise QLCPlusError(f"Failed to send command '{command}': {e}") from e
+        return self._send_raw(f"QLC+API|{command}", wait_response)
 
     # -------------------------------------------------------------------------
     # Function Control
@@ -204,7 +229,7 @@ class QLCPlusClient:
         """
         # Simple desk uses absolute addressing: (universe-1)*512 + channel
         address = (universe - 1) * 512 + channel
-        self._ws.send(f"CH|{address}|{value}")
+        self._send_raw(f"CH|{address}|{value}")
 
     # -------------------------------------------------------------------------
     # Virtual Console Widget Control
@@ -239,7 +264,7 @@ class QLCPlusClient:
             widget_id: The widget ID
             value: Value to set (0-255 for buttons/sliders)
         """
-        self._ws.send(f"{widget_id}|{value}")
+        self._send_raw(f"{widget_id}|{value}")
 
     def get_widget_status(self, widget_id: int) -> str:
         """
@@ -267,7 +292,7 @@ class QLCPlusClient:
         Args:
             widget_id: The Cue List widget ID
         """
-        self._ws.send(f"{widget_id}|PLAY")
+        self._send_raw(f"{widget_id}|PLAY")
 
     def cuelist_stop(self, widget_id: int) -> None:
         """
@@ -279,7 +304,7 @@ class QLCPlusClient:
         # Check if playing, then toggle to stop
         status = self.get_widget_status(widget_id)
         if "PLAY" in status:
-            self._ws.send(f"{widget_id}|PLAY")  # Toggle to stop
+            self._send_raw(f"{widget_id}|PLAY")  # Toggle to stop
 
     def cuelist_next(self, widget_id: int) -> None:
         """
@@ -288,7 +313,7 @@ class QLCPlusClient:
         Args:
             widget_id: The Cue List widget ID
         """
-        self._ws.send(f"{widget_id}|NEXT")
+        self._send_raw(f"{widget_id}|NEXT")
 
     def cuelist_step(self, widget_id: int, step: int) -> None:
         """
@@ -298,4 +323,4 @@ class QLCPlusClient:
             widget_id: The Cue List widget ID
             step: Step index (0-based)
         """
-        self._ws.send(f"{widget_id}|STEP|{step}")
+        self._send_raw(f"{widget_id}|STEP|{step}")

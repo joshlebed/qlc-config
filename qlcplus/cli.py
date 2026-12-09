@@ -1,18 +1,14 @@
-#!/usr/bin/env python3
 """
-QLC+ WebSocket Control Script
-
-Control the ADJ Pinspot LED Quad DMX spotlight via QLC+ WebSocket API.
-Uses setFunctionStatus for idempotent, direct function control.
+The `qlc` command: control the spotlight via the QLC+ WebSocket API.
 
 Modes are idempotent - sending the same mode twice keeps the light in that state.
 
 Usage:
-    python3 ws_control.py off
-    python3 ws_control.py red
-    python3 ws_control.py reactive    # Beat-reactive mode
-    python3 ws_control.py --list      # List all functions
-    python3 ws_control.py --status    # Show running functions
+    qlc off
+    qlc red
+    qlc reactive    # Beat-reactive mode
+    qlc --list      # List all functions
+    qlc --status    # Show running functions
 """
 
 import sys

@@ -39,7 +39,7 @@ def _start_reactive(client: QLCPlusClient) -> None:
     client.start_function(REACTIVE_CHASER_ID)
 
 
-def set_mode(mode: str) -> bool:
+def set_mode(mode: str, timeout: float = QLCPlusClient.DEFAULT_TIMEOUT) -> bool:
     """
     Set the spotlight to a specific mode.
 
@@ -49,16 +49,21 @@ def set_mode(mode: str) -> bool:
 
     Args:
         mode: One of the keys in MODES, or "reactive" for beat-reactive mode
+        timeout: Seconds to wait for the server (see QLCPlusClient). Callers
+            that must stay responsive when the server is down pass a short one.
 
     Returns:
         True if successful, False if mode is unknown
+
+    Raises:
+        QLCPlusError: The server is unreachable or dropped the connection.
     """
     is_reactive = mode == "reactive"
 
     if not is_reactive and mode not in MODES:
         return False
 
-    with QLCPlusClient() as client:
+    with QLCPlusClient(timeout=timeout) as client:
         # Stop reactive mode
         _stop_reactive(client)
 
